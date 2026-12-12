@@ -23,91 +23,77 @@ from .settings import (
 
 
 def busy_table(orders: pd.DataFrame, shop: str | None = None) -> pd.DataFrame:
-    """Orders by day of the week (rows) and hour of the day (columns).
-
-    Rows are settings.DAY_NAMES (Mon ... Sun) in order; columns are the hours in
-    settings.OPEN_HOURS (6 ... 21). Each cell is the number of orders placed in
-    that hour on that day over the whole year — 0 where there were none. With
-    `shop`, only that shop's orders count.
-
-    How to build it:
-
-    - Filter to `shop` when one is given.
-    - Day name and hour from `timestamp`: `.dt.dayofweek` (0 = Monday) mapped
-      through DAY_NAMES, and `.dt.hour`.
-    - `pivot_table(index="day", columns="hour", values="order_id",
-      aggfunc="count", fill_value=0)`.
-    - `.reindex(index=DAY_NAMES, columns=OPEN_HOURS, fill_value=0)` puts every
-      day and hour in order, even ones with no orders.
-    """
-    # TODO: your code here
-    pass
+    """Orders by day of the week (rows) and hour of the day (columns)."""
+    if shop is not None:
+        orders = orders[orders["shop"] == shop]
+    counts = pd.DataFrame({
+        "day": orders["timestamp"].dt.dayofweek.map(dict(enumerate(DAY_NAMES))),
+        "hour": orders["timestamp"].dt.hour,
+        "order_id": orders["order_id"],
+    })
+    table = counts.pivot_table(index="day", columns="hour", values="order_id",
+                               aggfunc="count", fill_value=0)
+    return table.reindex(index=DAY_NAMES, columns=OPEN_HOURS, fill_value=0)
 
 
 def reason_table(visits: pd.DataFrame, shop: str | None = None) -> pd.DataFrame:
     """Visits by reason (rows, in settings.REASONS order) and hour (columns,
     settings.OPEN_HOURS) — the "eye test" for your classifier. With `shop`, only
-    that shop's visits count.
-
-    Built like busy_table, with `reason` instead of the day and `hour` truncated
-    to a whole number (`.astype(int)`).
-    """
-    # TODO: your code here
-    pass
+    that shop's visits count."""
+    if shop is not None:
+        visits = visits[visits["shop"] == shop]
+    counts = pd.DataFrame({
+        "reason": visits["reason"],
+        "hour": visits["hour"].astype(int),
+        "order_id": visits["order_id"],
+    })
+    table = counts.pivot_table(index="reason", columns="hour", values="order_id",
+                               aggfunc="count", fill_value=0)
+    return table.reindex(index=REASONS, columns=OPEN_HOURS, fill_value=0)
 
 
 def monthly_sales(orders: pd.DataFrame, by: str = "shop") -> pd.DataFrame:
     """Sales per month, broken down by the column `by`: columns `month`
     ("2025-11" ...), `by`, `sales` (sum of `total`, rounded to cents) and `orders`
-    (count), sorted by month then `by`.
+    (count), sorted by month then `by`."""
+    month = orders["timestamp"].dt.strftime("%Y-%m").rename("month")
+    table = (orders.groupby([month, by])
+             .agg(sales=("total", "sum"), orders=("order_id", "count"))
+             .reset_index())
+    table["sales"] = table["sales"].round(2)
+    return table.sort_values(["month", by]).reset_index(drop=True)
 
-        monthly_sales(orders)                  one row per month and shop
-        monthly_sales(visits, by="reason")     one row per month and visit reason
 
-    How to build it:
-
-    - `month` <- `timestamp.dt.strftime("%Y-%m")`.
-    - `groupby(["month", by])` and `.agg(sales=("total", "sum"),
-      orders=("order_id", "count"))`, then `reset_index()`.
-    """
-    # TODO: your code here
-    pass
+def _count_zips(zip_column: pd.Series, name: str) -> pd.DataFrame:
+    """Rows per ZIP in `zip_column` (missing values left out), most first."""
+    counts = (zip_column.dropna().value_counts()
+              .rename_axis("zip").reset_index(name=name))
+    return (counts.sort_values([name, "zip"], ascending=[False, True])
+            .reset_index(drop=True))
 
 
 def members_by_zip(customers: pd.DataFrame) -> pd.DataFrame:
-    """How many members *live* in each ZIP: columns `zip`, `members`, most first.
-
-    `customers` comes from add_zips (it has `home_zip`). Members whose home is in
-    no ZIP are left out.
-    """
-    # TODO: your code here
-    pass
+    """How many members *live* in each ZIP: columns `zip`, `members`, most first."""
+    return _count_zips(customers["home_zip"], "members")
 
 
 def add_anchor_zip(visits: pd.DataFrame) -> pd.DataFrame:
     """`visits` with an `anchor_zip` column: the ZIP that visit is evidence of
-    demand in.
-
-    - a workday reason (settings.WORKDAY_REASONS): the member's `work_zip`;
-    - NEAR_HOME: the member's `home_zip`;
-    - OTHER: missing — it says nothing about a place.
-
-    `np.select` with those two conditions and `default=None` builds it in one
-    line. A new DataFrame; `visits` is not changed.
-    """
-    # TODO: your code here
-    pass
+    demand in."""
+    result = visits.copy()
+    result["anchor_zip"] = np.select(
+        [result["reason"].isin(WORKDAY_REASONS), result["reason"] == NEAR_HOME],
+        [result["work_zip"].to_numpy(dtype=object),
+         result["home_zip"].to_numpy(dtype=object)],
+        default=None,
+    )
+    return result
 
 
 def demand_by_zip(visits: pd.DataFrame) -> pd.DataFrame:
     """How many visits each ZIP *anchors* — where members are when they buy:
-    columns `zip`, `visits`, most first. Visits with no anchor are left out.
-
-    Calls add_anchor_zip, then counts `anchor_zip` like members_by_zip counts
-    `home_zip`.
-    """
-    # TODO: your code here
-    pass
+    columns `zip`, `visits`, most first. Visits with no anchor are left out."""
+    return _count_zips(add_anchor_zip(visits)["anchor_zip"], "visits")
 
 
 def site_scores(demand: pd.DataFrame, zips: gpd.GeoDataFrame,

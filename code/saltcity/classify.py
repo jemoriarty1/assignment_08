@@ -36,9 +36,12 @@ from .settings import (  # noqa: F401  (OTHER: the baseline never uses it — ye
     OTHER,
 )
 
-WORK_STARTS_BY = 10.0     # hour: weekday visits before this are the commute in
-WORK_ENDS_BY = 15.5       # hour: weekday visits before this are during work
-EVENING_ENDS_BY = 19.5    # hour: weekday visits before this are the commute home
+WORK_STARTS_BY = 10.0     # hour: weekday morning commute ends
+WORK_ENDS_BY = 15.5       # hour: the workday ends, the commute home begins
+EVENING_ENDS_BY = 19.5    # hour: the commute home ends
+DETOUR_KM = 1.0           # max extra km for a stop to count as "on the way"
+NEAR_WORK_KM = 1.0        # within this of work = a work break
+NEAR_HOME_KM = 2.0        # within this of home = near home
 
 
 def classify_visits(visits: pd.DataFrame) -> pd.DataFrame:
@@ -46,20 +49,22 @@ def classify_visits(visits: pd.DataFrame) -> pd.DataFrame:
     reasons in settings.REASONS for every row.
 
     A new DataFrame, same rows in the same order; `visits` is not changed.
-
-    The baseline: `np.select` checks the conditions in order and gives each row
-    the reason of the first one that is true, or the default. Improve it.
     """
     result = visits.copy()
-    weekday = result["weekday"]
     hour = result["hour"]
+    commuter = result["weekday"] & result["has_work"]
+    on_the_way = result["detour"] <= DETOUR_KM        # NaN (no Work) -> False
+
     result["reason"] = np.select(
         [
-            weekday & (hour < WORK_STARTS_BY),
-            weekday & (hour < WORK_ENDS_BY),
-            weekday & (hour < EVENING_ENDS_BY),
+            commuter & (hour < WORK_STARTS_BY) & on_the_way,
+            commuter & (hour >= WORK_STARTS_BY) & (hour < WORK_ENDS_BY)
+                & (result["d_work"] <= NEAR_WORK_KM),
+            commuter & (hour >= WORK_ENDS_BY) & (hour < EVENING_ENDS_BY)
+                & on_the_way,
+            result["d_home"] <= NEAR_HOME_KM,
         ],
-        [ON_THE_WAY_TO_WORK, DURING_WORK, ON_THE_WAY_HOME],
-        default=NEAR_HOME,
+        [ON_THE_WAY_TO_WORK, DURING_WORK, ON_THE_WAY_HOME, NEAR_HOME],
+        default=OTHER,
     )
     return result
