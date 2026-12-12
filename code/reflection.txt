@@ -1,12 +1,11 @@
-Write your reflection here.
-
-See reflection.md for what makes a good reflection — be specific, use the
-terminology from this assignment (heatmap, violin plot, interactive chart, hover,
-Folium marker, popup, choropleth, GeoJSON, polygon, spatial join,
-point-in-polygon, coordinate reference system, projection, centroid, haversine
-distance, feature engineering, rule-based classification, validation set,
-agreement, anchor, site score), and make it actionable.
-
-Two questions to answer along the way:
-- Why does the "where members live" map point to the wrong place?
-- What can't this data tell you? (Think about the members who live in Clay.)
+I learned that a spatial join (gpd.sjoin with within) assigns each member's home and work 
+point to a ZIP, and that centroids need a projection to meters (EPSG:32618) before 
+converting back to latitude and longitude. In the classifier, I used np.select rules built 
+on detour, d_work, d_home and has_work, because a clock-only baseline can't say "other"; 
+changing [constant] raised my score from [old %] to [new %], and the weakest reason, 
+[reason], was confused with [most_confused_with]. The "where members live" map points to 
+the wrong place because most visits anchor to the work ZIP, so a suburb like Clay has many 
+members but few purchases, while the demand map shows where members are when they buy. The 
+data can't show latent demand in Clay, cannibalization of our current shops, or non-members,
+and I still need practice with [your specific struggle, e.g. CRS choice or reading the 
+confusion table].
